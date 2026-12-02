@@ -78,6 +78,16 @@ try {
             Update-KladezDistroFiles -LinuxDir $LinuxDir
             [void](Invoke-KladezUpgrade -BundlePath $BundlePath)
             Write-StepLog "start menu: $(Remove-KladezWslStartMenuFolder)"
+            # Старые копии программ уже удалены (kz_prune_old_images) — сжать ext4.vhdx на диске.
+            $sys = $SystemDir
+            if (-not $sys -and (Test-Path -LiteralPath $IniPath)) {
+                foreach ($line in [IO.File]::ReadAllLines($IniPath)) {
+                    if ($line -match '^\s*SystemDir\s*=\s*(.*)$') { $sys = $Matches[1].Trim() }
+                }
+            }
+            if ($sys) {
+                try { Write-StepLog (Compress-KladezDisk -SystemDir $sys) } catch { Write-StepLog "compact: $($_.Exception.Message)" }
+            }
             'ok'
         }
         'import' {

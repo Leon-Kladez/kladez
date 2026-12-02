@@ -208,3 +208,20 @@ Describe 'Remove-KladezWslStartMenuFolder' {
         } finally { Remove-Item -Recurse -Force $root }
     }
 }
+
+Describe 'Compress-KladezDisk helpers' {
+    It 'other running distros block compaction, Kladez alone does not' {
+        Test-KladezNoOtherDistrosRunning -RunningText '' | Should -BeTrue
+        Test-KladezNoOtherDistrosRunning -RunningText "Kladez`r`n" | Should -BeTrue
+        Test-KladezNoOtherDistrosRunning -RunningText "Ubuntu`r`n" | Should -BeFalse
+        Test-KladezNoOtherDistrosRunning -RunningText "Kladez`r`nUbuntu`r`n" | Should -BeFalse
+    }
+    It 'diskpart script attaches read-only, compacts and detaches the given file' {
+        $text = New-KladezCompactScript -VhdxPath 'D:\Kladez\system\ext4.vhdx'
+        $text.Contains('select vdisk file="D:\Kladez\system\ext4.vhdx"') | Should -BeTrue
+        $text | Should -Match 'attach vdisk readonly'
+        $text | Should -Match 'compact vdisk'
+        $text | Should -Match 'detach vdisk'
+    }
+}
+

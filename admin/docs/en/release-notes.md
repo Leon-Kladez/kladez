@@ -2,6 +2,14 @@
 
 What appeared in Kladez, day by day. Newest first. How to update — see [Updates](/docs/updates).
 
+{% release date="2 December 2026" versions="0.1.41" %}
+
+- **Old copies of programs no longer pile up:** after “Update” on a program in Kladez (the AI assistant, Wikipedia and others), the previous version stayed on the disk, about 7 GB for the AI assistant. Now it is removed right after the update, and what piled up before is cleaned at the next start of Kladez.
+- **The installer shrinks the Kladez system file:** `ext4.vhdx` in the `system` folder never got smaller, so whatever was deleted inside still took up disk space. Now the installer compacts it during an update and the space goes back to the disk. If other Linux programs are running on the computer, compaction is skipped so they are not stopped.
+- **The DNS helper moves to the new version** during an update; before, it kept an old copy of the Kladez panel on the disk.
+
+{% /release %}
+
 {% release date="27 November 2026" versions="0.1.40" %}
 
 - **The Kladez icon by the clock is always there:** before, it appeared only when Kladez started by itself at sign-in. Now it stays after the desktop shortcut and after installation too, so you can switch Kladez off and free the memory at any time. The notice does not pop up: click the icon to open it.

@@ -248,6 +248,19 @@ KZ_DNS_JS_EOF
 
 kz_dns_ok() { timeout "${KZ_DNS_TIMEOUT:-5}" getent hosts "${KZ_DNS_PROBE:-github.com}" >/dev/null 2>&1; }
 
+# После обновления: пересыльщик DNS работает на образе панели той версии, с которой его однажды
+# запустили, и держит её на диске (у автора — 0.1.27, ~1,5 ГБ). Пересоздаём на текущей версии
+# (или не создаём вовсе, если DNS и так работает), чтобы старую копию можно было удалить.
+kz_refresh_dns_image() {
+    local cur
+    [ -n "$(docker ps -aq --filter name='^kladez_dns$' 2>/dev/null)" ] || return 0
+    cur=$(docker inspect -f '{{.Config.Image}}' kladez_dns 2>/dev/null) || return 0
+    [ "$cur" = "$(kz_image admin)" ] && return 0
+    kz_log "dns: пересыльщик на старой версии ($cur) — пересоздаю"
+    docker rm -f kladez_dns >/dev/null 2>&1 || true
+    kz_ensure_dns || true
+}
+
 kz_ensure_dns() {
     kz_dns_ok && return 0
     kz_log "dns: адреса не находятся — включаю пересылку DNS по TCP"

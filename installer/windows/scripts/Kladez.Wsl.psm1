@@ -175,6 +175,50 @@ function Update-KladezDistroFiles {
 
 # Last lines of kladez-start.log inside the distro (compose and docker output land there), for
 # setup.log when a step fails — otherwise the log only says «Не удалось запустить программы».
+# «Кладезъ»: ext4.vhdx сам не уменьшается — удалённое внутри (старые копии программ после
+# обновлений) так и висит на диске (у автора 28 ГБ при 16 ГБ занятых). После обновления сжимаем
+# его программой Windows diskpart: Кладезъ остановлен, WSL выключена — только если других
+# Linux-программ не запущено (их не трогаем). Нужны права администратора — у установщика они есть.
+# Никогда не ломает установку: что-то не так — пишем в журнал и идём дальше.
+function Test-KladezNoOtherDistrosRunning {
+    param([AllowEmptyString()][string]$RunningText = '')
+    foreach ($line in ($RunningText -split "`r?`n")) {
+        $n = $line.Trim()
+        if ($n -and $n -ne $script:DistroName) { return $false }
+    }
+    $true
+}
+
+function New-KladezCompactScript {
+    param([Parameter(Mandatory)][string]$VhdxPath)
+    "select vdisk file=`"$VhdxPath`"`r`nattach vdisk readonly`r`ncompact vdisk`r`ndetach vdisk`r`nexit`r`n"
+}
+
+function Compress-KladezDisk {
+    param([Parameter(Mandatory)][string]$SystemDir)
+    $vhdx = Join-Path $SystemDir 'ext4.vhdx'
+    if (-not (Test-Path -LiteralPath $vhdx -PathType Leaf)) { return "compact: нет $vhdx" }
+    $running = Invoke-KladezWsl -Arguments @('-l', '--running', '-q')
+    if (-not (Test-KladezNoOtherDistrosRunning -RunningText $running.Output)) {
+        return 'compact: запущены другие Linux-программы — сжатие пропущено'
+    }
+    $before = (Get-Item -LiteralPath $vhdx).Length
+    [void](Invoke-KladezWsl -Arguments @('--terminate', $script:DistroName))
+    [void](Invoke-KladezWsl -Arguments @('--shutdown'))
+    [void](Invoke-KladezWsl -Arguments @('--manage', $script:DistroName, '--set-sparse', 'true'))
+    $scriptFile = Join-Path ([IO.Path]::GetTempPath()) ('kladez-compact-' + [guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        [IO.File]::WriteAllText($scriptFile, (New-KladezCompactScript -VhdxPath $vhdx), [Text.Encoding]::ASCII)
+        $r = Invoke-KladezNative -FilePath 'diskpart.exe' -Arguments @('/s', $scriptFile)
+        $after = (Get-Item -LiteralPath $vhdx).Length
+        "compact: diskpart exit $($r.ExitCode), $([math]::Round($before / 1GB, 1)) → $([math]::Round($after / 1GB, 1)) ГБ"
+    } catch {
+        "compact: $($_.Exception.Message)"
+    } finally {
+        Remove-Item -LiteralPath $scriptFile -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Get-KladezStartLogTail {
     param([int]$Lines = 40)
     try {
@@ -225,4 +269,5 @@ Export-ModuleMember -Function ConvertFrom-WslOutput, Get-KladezWslVersion, Get-K
     Test-KladezDistroExists, ConvertTo-KladezArgumentString, Invoke-KladezNative, Invoke-KladezWsl,
     Install-KladezDistro, Invoke-KladezFirstRun, Invoke-KladezUpgrade, Enable-KladezFeatures,
     Install-KladezWslPackage, Get-KladezWslState, Update-KladezDistroFiles, Set-KladezWslOobeDone,
-    Get-KladezStartLogTail, Remove-KladezWslStartMenuFolder
+    Get-KladezStartLogTail, Remove-KladezWslStartMenuFolder, Compress-KladezDisk,
+    Test-KladezNoOtherDistrosRunning, New-KladezCompactScript

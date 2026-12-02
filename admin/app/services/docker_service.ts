@@ -1,3 +1,4 @@
+import { staleImageTags } from '../utils/old_images.js'
 import { WHISPER_MODEL, WHISPER_OLD_MODELS, WHISPER_START_SCRIPT, WHISPER_STORAGE_DIR, whisperStartScript } from '../../constants/speech.js'
 import Service from '#models/service'
 import { PullProgress, imageLayers } from '../utils/image_size.js'
@@ -1925,6 +1926,34 @@ export class DockerService {
    * Update a service container to a new image version while preserving volumes and data.
    * Includes automatic rollback if the new container fails health checks.
    */
+  /**
+   * «Кладезъ»: удалить лишние копии программ — старые версии установленных служб, которые не нужны
+   * ни одному контейнеру (utils/old_images.ts). Используемое Docker и так не даст удалить.
+   */
+  async cleanupOldServiceImages(): Promise<string[]> {
+    const removed: string[] = []
+    try {
+      const services = await Service.query().where('installed', true)
+      const installed = services.map((sv) => sv.container_image).filter(Boolean) as string[]
+      const images = await this.docker.listImages()
+      const localTags = images.flatMap((img) => img.RepoTags ?? [])
+      const containers = await this.docker.listContainers({ all: true })
+      const used = containers.map((c) => c.Image)
+      for (const tag of staleImageTags(installed, localTags, used)) {
+        try {
+          await this.docker.getImage(tag).remove()
+          removed.push(tag)
+          logger.info(`[DockerService] Удалена старая копия программы: ${tag}`)
+        } catch (err: any) {
+          logger.warn(`[DockerService] Старую копию ${tag} удалить не удалось: ${err?.message ?? err}`)
+        }
+      }
+    } catch (err: any) {
+      logger.warn(`[DockerService] Очистка старых копий не удалась: ${err?.message ?? err}`)
+    }
+    return removed
+  }
+
   async updateContainer(
     serviceName: string,
     targetVersion: string
@@ -2189,6 +2218,8 @@ export class DockerService {
         service.container_image = newImage
         service.available_update_version = null
         await service.save()
+        // «Кладезъ»: старую версию программы — с диска (раньше оставалась: Ollama ~7 ГБ).
+        this.cleanupOldServiceImages().catch(() => {})
 
         this.activeInstallations.delete(serviceName)
         this._broadcast(
